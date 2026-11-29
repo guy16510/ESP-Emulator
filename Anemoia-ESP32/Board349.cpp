@@ -21,8 +21,7 @@ constexpr uint8_t Codec = 0x18;
 constexpr int BootButtonPin = 0;
 constexpr int PowerButtonPin = 16;
 
-constexpr int sourcePixel(int x) { return x * 256 / GameWidth; }
-static_assert(sourcePixel(0) == 0 && sourcePixel(GameWidth - 1) < 256);
+static_assert(NesPerf::sourcePixel(0) == 0 && NesPerf::sourcePixel(GameWidth - 1) < 256);
 static_assert(Board349::Width % Chunk == 0);
 
 bool writeRegister(uint8_t address, uint8_t reg, uint8_t value) {
@@ -180,7 +179,7 @@ void Board349::drawScanlines(int first, int count, const uint16_t* pixels) {
     for (int y = (first * Height + 239) / 240; y < ((first + count) * Height + 239) / 240; ++y) {
         const auto* line = pixels + (y * 240 / Height - first) * 256;
         auto* target = frame + y * Width + GameLeft;
-        for (int x = 0; x < GameWidth; ++x) target[x] = line[sourcePixel(x)];
+        for (int x = 0; x < GameWidth; ++x) target[x] = line[NesPerf::sourcePixel(x)];
     }
     if (first + count == 240) presentRegion(GameLeft, GameWidth);
 }

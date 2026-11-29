@@ -5,6 +5,7 @@
 namespace NesPerf {
 constexpr int GameWidth = 300;
 constexpr int GameLeft = (640 - GameWidth) / 2;
+constexpr int sourcePixel(int x) { return x * 256 / GameWidth; }
 constexpr int clampVolume(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
 constexpr int16_t scaleSample(int16_t sample, int volume) {
     return static_cast<int16_t>(int32_t(sample) * clampVolume(volume) / 100);

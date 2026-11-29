@@ -6,7 +6,7 @@
 
 #include "config.h"
 
-#define AUDIO_BUFFER_SIZE 512
+#define AUDIO_BUFFER_SIZE 256
 
 class Bus;
 class Cpu6502;
@@ -27,6 +27,7 @@ public:
 
     uint8_t DMC_sample_byte = 0;
 	bool IRQ = false;
+    bool dmcIRQ = false;
 	uint16_t buffer_index = 0;
 
 
@@ -156,7 +157,7 @@ private:
 	{
 		bool IRQ_flag = false;
 		bool loop_flag = false;
-		bool sample_buffer_empty = false;
+		bool sample_buffer_empty = true;
 		uint8_t sample_buffer = 0x00;
 		uint16_t sample_address = 0x0000;
 		uint16_t sample_length = 0x0000;
@@ -199,7 +200,7 @@ private:
 	void soundChannelLengthCounterClock(length_counter& len_counter);
 	void linearCounterClock(linear_counter& lin_counter);
 
-	void setDMCBuffer();
+	bool setDMCBuffer();
 };
 
 #endif

@@ -79,11 +79,25 @@ IRAM_ATTR void Cpu6502::OAM_Write(uint8_t addr, uint8_t data)
     bus->OAM_Write(addr, data);
 }
 
+IRAM_ATTR void Cpu6502::advanceApu(unsigned elapsed)
+{
+    const unsigned total = elapsed + apuPhase;
+    apuPhase = total & 1;
+    for (unsigned n = total >> 1; n; --n) apu.clock();
+}
+
 IRAM_ATTR void Cpu6502::clock(int i)
 {
     for (int remaining_cycles = i; remaining_cycles > 0; remaining_cycles--)
     {
-        if (cycles > 0) { cycles--; continue; }
+        if (cycles == 0 && (mapperIRQ || apu.IRQ || apu.dmcIRQ) && !GET_FLAG(I)) IRQ();
+        if (cycles > 0) {
+            const int elapsed = cycles < remaining_cycles ? cycles : remaining_cycles;
+            cycles -= elapsed;
+            remaining_cycles -= elapsed - 1;
+            advanceApu(elapsed);
+            continue;
+        }
 
         opcode = read(PC++);
         cycles = instr_cycles[opcode];
@@ -367,17 +381,11 @@ IRAM_ATTR void Cpu6502::clock(int i)
         cycles += (additional_cycle1 & additional_cycle2);
         addrmode_implied = false;
 
-        if (remaining_cycles >= cycles)
-        {
-            remaining_cycles -= (cycles - 1);
-            cycles = 0;
-            continue;
-        }
-        else
-        {
-            cycles -= remaining_cycles;
-            return;
-        }
+        // Charge elapsed CPU cycles before clocking APU: DMC may add CPU stalls.
+        const int elapsed = cycles == 0 ? 1 : cycles < remaining_cycles ? cycles : remaining_cycles;
+        if (cycles) cycles -= elapsed;
+        remaining_cycles -= elapsed - 1;
+        advanceApu(elapsed);
     }
 }
 
@@ -392,13 +400,15 @@ void Cpu6502::reset()
 	X = 0;
 	Y = 0;
 	SP = 0xFD;
-	status = 0x00 | U;
+	status = U | I;
 
 	addr_rel = 0x0000;
 	addr_abs = 0x0000;
 	fetched = 0x00;
 
 	cycles = 8;
+    apuPhase = 0;
+    mapperIRQ = false;
 }
 
 IRAM_ATTR void Cpu6502::apuWrite(uint16_t addr, uint8_t data)

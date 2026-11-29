@@ -1,5 +1,6 @@
 #include "ppu2C02.h"
 #include "bus.h"
+#include <algorithm>
 
 
 #define READ_PALETTE(x) palette_table[((x) & 0x1F) ^ (((x) & 0x13) == 0x10 ? 0x10 : 0x00)]
@@ -45,7 +46,7 @@ inline IRAM_ATTR void Ppu2C02::ppuWrite(uint16_t addr, uint8_t data)
     else if (addr >= 0x3F00 && addr <= 0x3FFF)
     {
         addr = palette_mirror[addr & 0x001F];
-        palette_table[addr] = data;
+        palette_table[addr] = data & 0x3f;
     }
 }
 
@@ -168,6 +169,8 @@ IRAM_ATTR void Ppu2C02::renderScanline(uint16_t scanline)
     transferScroll(scanline);
     renderBackground();
     renderSprites(scanline);
+    // Approximate the MMC3 A12 edge once per rendered scanline, independent of sprites being visible.
+    if (mask.render_background || mask.render_sprite) cart->ppuScanline();
     incrementY();
     finishScanline(scanline);
 }
@@ -204,10 +207,7 @@ inline void Ppu2C02::renderBackground()
     if (!mask.render_background)
     {
         uint16_t bg_color = nes_palette[palette_table[0]];
-        uint32_t color32 = ((uint32_t)bg_color << 16) | bg_color;
-        uint32_t* buffer = (uint32_t*)scanline_buffer;
-        for (int i = 0, size = (BUFFER_SIZE >> 1); i < size; i++) 
-            buffer[i] = color32;
+        std::fill_n(scanline_buffer, BUFFER_SIZE, bg_color);
 
         memset(scanline_metadata, 0x80, BUFFER_SIZE);
         ptr_buffer = scanline_buffer + x;
@@ -232,6 +232,13 @@ inline void Ppu2C02::renderBackground()
     attribute_shift = ((y_tile & 2) << 1) + (x_tile & 2);
     attribute = ((attribute_byte >> attribute_shift) & 3) << 2;
 
+    // Palette registers are stable during this scanline in this scanline-based core.
+    uint16_t scanlinePalettes[4][4];
+    for (int p = 0; p < 4; ++p) {
+        scanlinePalettes[p][0] = bg_color;
+        for (int t = 1; t < 4; ++t)
+            scanlinePalettes[p][t] = nes_palette[READ_PALETTE(p * 4 + t)];
+    }
     static constexpr DRAM_ATTR uint8_t pixel_shift[8] = { 14, 6, 12, 4, 10, 2, 8, 0 }; // Shifts to get the bits of a pixel
     static constexpr DRAM_ATTR uint8_t pixel_metadata[4] = { 0x80, 0x00, 0x00, 0x00 };
     for (int tile = 0; tile < 33; tile++)
@@ -242,9 +249,7 @@ inline void Ppu2C02::renderBackground()
         // draw to framebuffer
         uint16_t pattern = ((ptr_pattern_tile[8] & 0xAA) << 8) | ((ptr_pattern_tile[8] & 0x55) << 1)
                     | ((ptr_pattern_tile[0] & 0xAA) << 7) | (ptr_pattern_tile[0] & 0x55);
-        uint16_t tile_palette[4];
-        tile_palette[0] = bg_color;
-        for (int t = 1; t < 4; t++) tile_palette[t] = nes_palette[READ_PALETTE(attribute + t)];
+        const uint16_t* tile_palette = scanlinePalettes[attribute >> 2];
         for (int i = 0; i < 8; i++)
         {   
             uint8_t pixel = (pattern >> pixel_shift[i]) & 3;
@@ -385,7 +390,7 @@ inline void Ppu2C02::renderSprites(uint16_t scanline)
                 {
                     if (pixel[j])
                     {
-                        if (ptr_scanline_meta[j] & 0x80) ptr_buffer[j] = tile_palette[pixel[j]];
+                        if ((ptr_scanline_meta[j] & 0xc0) == 0x80) ptr_buffer[j] = tile_palette[pixel[j]];
                         ptr_scanline_meta[j] |= 0x40;
                     }
                 }
@@ -408,7 +413,6 @@ inline void Ppu2C02::renderSprites(uint16_t scanline)
     }
 
     ptr_buffer = buffer_offset;
-    cart->ppuScanline();
 }
 
 void Ppu2C02::fakeSpriteHit(uint16_t scanline)

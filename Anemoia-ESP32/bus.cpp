@@ -1,4 +1,5 @@
 #include "bus.h"
+#include "Performance.h"
 
 Bus::Bus()
 {
@@ -14,14 +15,14 @@ Bus::~Bus()
 
 IRAM_ATTR void Bus::cpuWrite(uint16_t addr, uint8_t data)
 {
-    if (cart->cpuWrite(addr, data)) {}
-    else if ((addr & 0xE000) == 0x0000)
+    if ((addr & 0xE000) == 0x0000)
     {
         RAM[addr & 0x07FF] = data;
     }
+    else if (addr >= 0x6000) { cart->cpuWrite(addr, data); }
     else if ((addr & 0xE000) == 0x2000)
     {
-        ppu.cpuWrite(addr, data);
+        ppu.cpuWrite(0x2000 | (addr & 7), data);
     }
     else if ((addr & 0xF000) == 0x4000 && (addr <= 0x4013 || addr == 0x4015 || addr == 0x4017))
     {
@@ -33,8 +34,9 @@ IRAM_ATTR void Bus::cpuWrite(uint16_t addr, uint8_t data)
     }
     else if (addr == 0x4016)
     {
+        const uint8_t previous = controller_strobe;
         controller_strobe = data & 1;
-        if (controller_strobe)
+        if (controller_strobe || previous)
         {
             controller_state = controller;
         }
@@ -45,20 +47,21 @@ IRAM_ATTR uint8_t Bus::cpuRead(uint16_t addr)
 {
     uint8_t data = 0x00;
 
-    if (cart->cpuRead(addr, data)) {}
-    else if ((addr & 0xE000) == 0x0000)
+    if ((addr & 0xE000) == 0x0000)
     {   
         data = RAM[addr & 0x07FF];
     }
+    else if (addr >= 0x6000) { cart->cpuRead(addr, data); }
     else if ((addr & 0xE000) == 0x2000)
     {
-        data = ppu.cpuRead(addr);
+        data = ppu.cpuRead(0x2000 | (addr & 7));
     }
+    else if (addr == 0x4015) { data = cpu.apu.cpuRead(addr); }
     else if (addr == 0x4016)
     {
-        uint8_t value = controller_state & 1;
+        uint8_t value = controller_strobe ? controller & 1 : controller_state & 1;
         if (!controller_strobe)
-            controller_state >>= 1;
+            controller_state = (controller_state >> 1) | 0x80;
         data = value | 0x40;
     }
     return data;
@@ -113,9 +116,9 @@ IRAM_ATTR void Bus::clock()
     // Scanline 240
     cpu.clock(113);
 
-    // Scanline 241-261
+    // Scanlines 241-260 (20 lines), followed by pre-render line 261.
     ppu.setVBlank();
-    cpu.clock(2501);
+    cpu.clock(NesPerf::VBlankCycles);
 
     ppu.clearVBlank();
     cpu.clock(114);
@@ -153,10 +156,11 @@ IRAM_ATTR void Bus::renderImage(uint16_t scanline)
 
 IRAM_ATTR void Bus::IRQ()
 {
-    cpu.IRQ();
+    cpu.setMapperIRQ(true);
 }
 
 IRAM_ATTR void Bus::NMI()
 {
     cpu.NMI();
 }
+void Bus::clearIRQ() { cpu.setMapperIRQ(false); }

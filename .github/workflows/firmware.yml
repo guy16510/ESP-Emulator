@@ -1,0 +1,49 @@
+name: ESP32-S3 firmware
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test display geometry, volume and MMC3 mapper
+        run: bash tests/run-host-tests.sh
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - name: Install pinned dependencies
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          mkdir -p libraries
+          git clone --depth 1 --branch 1.12.1 https://github.com/adafruit/Adafruit-GFX-Library.git libraries/Adafruit_GFX
+          git clone --depth 1 --branch 1.17.2 https://github.com/adafruit/Adafruit_BusIO.git libraries/Adafruit_BusIO
+      - name: Compile firmware
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,CDCOnBoot=cdc,USBMode=hwcdc,PartitionScheme=app3M_fat9M_16MB \
+            --libraries "$PWD/libraries" --build-path "$PWD/build" \
+            --build-property 'compiler.optimization_flags=-O3 -ffunction-sections -fdata-sections' \
+            "$PWD/Anemoia-ESP32"
+      - name: Verify firmware outputs
+        run: |
+          test -s build/Anemoia-ESP32.ino.bin
+          test -s build/Anemoia-ESP32.ino.merged.bin
+          test "$(stat -c %s build/Anemoia-ESP32.ino.bin)" -le 3145728
+          sha256sum build/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waveshare-349-firmware
+          path: |
+            build/Anemoia-ESP32.ino.bin
+            build/Anemoia-ESP32.ino.merged.bin
+            build/Anemoia-ESP32.ino.elf
+          if-no-files-found: error

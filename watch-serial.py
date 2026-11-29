@@ -4,8 +4,14 @@ import sys
 import termios
 import time
 
-port = "/dev/cu.usbmodem101"
-deadline = time.monotonic() + 18
+import argparse
+
+parser = argparse.ArgumentParser(description="Capture ESP32 serial telemetry at 115200 baud (POSIX).")
+parser.add_argument("--port", default="/dev/cu.usbmodem101")
+parser.add_argument("--seconds", type=float, default=18)
+args = parser.parse_args()
+port = args.port
+deadline = time.monotonic() + args.seconds
 while time.monotonic() < deadline:
     try:
         fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)

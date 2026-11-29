@@ -35,11 +35,13 @@ public:
 	bool ppuWrite(uint16_t addr, uint8_t data);
     void ppuScanline();
     
+    uint8_t* preloadedBank(uint8_t id, uint32_t size, Mapper::ROM_TYPE type);
     void loadPRGBank(uint8_t* bank, uint16_t size, uint32_t offset);
     void loadCHRBank(uint8_t* bank, uint16_t size, uint32_t offset);
     void setMirrorMode(MIRROR mirror);
     void connectBus(Bus* n) { bus = n; }
     void IRQ();
+    void clearIRQ();
 
     uint8_t hardware_mirror;
     uint8_t mirror = HORIZONTAL;
@@ -51,6 +53,7 @@ private:
     uint32_t chr_base;
 
     File rom;
+    uint8_t* preloaded = nullptr;
     Mapper mapper{};
     uint8_t mapper_ID = 0;
 	uint8_t number_PRG_banks = 0;

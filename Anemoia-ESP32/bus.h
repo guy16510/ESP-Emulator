@@ -43,6 +43,7 @@ public:
     void reset();
     void clock();
     void IRQ();
+    void clearIRQ();
     void NMI();
     void OAM_Write(uint8_t addr, uint8_t data);
     uint16_t ppu_scanline = 0;

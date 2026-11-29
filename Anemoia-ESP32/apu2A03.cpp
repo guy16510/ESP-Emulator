@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "apu2A03.h"
 #include "bus.h"
 #include "cpu6502.h"
@@ -124,6 +125,7 @@ IRAM_ATTR void Apu2A03::cpuWrite(uint16_t addr, uint8_t data)
 
 	case 0x4010:
 		DMC.IRQ_flag = data >> 7;
+        if (!DMC.IRQ_flag) dmcIRQ = false;
 		DMC.loop_flag = (data & 0x40) == 0x40;
 		DMC.reload = (DMC_rate_lookup[data & 0x0F] / 2) - 1;
 		DMC.timer = DMC.reload;
@@ -135,16 +137,14 @@ IRAM_ATTR void Apu2A03::cpuWrite(uint16_t addr, uint8_t data)
 
 	case 0x4012:
 		DMC.sample_address = 0xC000 | ((uint32_t)data << 6);
-		DMC.memory_reader.address = DMC.sample_address;
 		break;
 
 	case 0x4013:
 		DMC.sample_length = (data << 4) | 0x0001;
-		DMC.memory_reader.remaining_bytes = DMC.sample_length;
 		break;
 
 	case 0x4015:
-		IRQ = false;
+		dmcIRQ = false;
 		// Pulse 1 enable
 		if (data & 0x01)
 		{
@@ -192,16 +192,17 @@ IRAM_ATTR void Apu2A03::cpuWrite(uint16_t addr, uint8_t data)
 		// DMC enable
 		if ((data >> 4) & 0x01)
 		{
-			DMC_enable = true;
-			if (DMC.sample_buffer_empty)
-			{
-				setDMCBuffer();
-				cpu->cycles += 3;
-			}
+            DMC_enable = true;
+            if (DMC.memory_reader.remaining_bytes == 0) {
+                DMC.memory_reader.address = DMC.sample_address;
+                DMC.memory_reader.remaining_bytes = DMC.sample_length;
+            }
+            if (DMC.sample_buffer_empty && setDMCBuffer()) cpu->cycles += 3;
 		}
 		else
 		{
 			DMC_enable = false;
+            DMC.memory_reader.remaining_bytes = 0;
 		}
 		break;
 
@@ -223,8 +224,13 @@ IRAM_ATTR uint8_t Apu2A03::cpuRead(uint16_t addr)
     uint8_t data = 0x00;
 	if (addr == 0x4015)
 	{
-		IRQ = false;
-		data = 0x00;
+        data = (pulse1.len_counter.timer ? 1 : 0)
+             | (pulse2.len_counter.timer ? 2 : 0)
+             | (triangle.len_counter.timer ? 4 : 0)
+             | (noise.len_counter.timer ? 8 : 0)
+             | (DMC.memory_reader.remaining_bytes > 0 ? 16 : 0)
+             | (IRQ ? 64 : 0) | (dmcIRQ ? 128 : 0);
+        IRQ = false;
 	}
 	return data;
 }
@@ -368,7 +374,7 @@ IRAM_ATTR void Apu2A03::generateSample()
     static int32_t dc = 0;
     const int32_t sample = audio_buffer[index] * 120;
     dc += (sample - dc) >> 8;
-    audio_buffer[index] = audio_buffer[index + 1] = static_cast<int16_t>(sample - dc);
+    audio_buffer[index] = audio_buffer[index + 1] = NesPerf::scaleSample(static_cast<int16_t>(sample - dc), Board349::volumePercent());
 
 	// Reset audio buffer index once filled
 	buffer_index++;
@@ -376,11 +382,7 @@ IRAM_ATTR void Apu2A03::generateSample()
     { 
         buffer_index = 0; 
 
-        static bool reportedError = false;
-        if (!Board349::writeAudio(audio_buffer, sizeof(audio_buffer)) && !reportedError) {
-            reportedError = true;
-            Serial.println("I2S game audio write failed");
-        }
+        Board349::enqueueAudio(audio_buffer);
     }
 }
 
@@ -473,8 +475,7 @@ IRAM_ATTR void Apu2A03::DMCChannelClock(DMCChannel& DMC, bool enable)
 				DMC.output_unit.silence_flag = false;
 				DMC.output_unit.shift_register = DMC.sample_buffer;
 				DMC.sample_buffer_empty = true;
-				setDMCBuffer();
-				cpu->cycles += 4;
+                if (setDMCBuffer()) cpu->cycles += 4;
 			}
 		}
 	}
@@ -554,10 +555,10 @@ IRAM_ATTR void Apu2A03::linearCounterClock(linear_counter& lin_counter)
 		lin_counter.reload_flag = false;
 }
 
-inline void Apu2A03::setDMCBuffer()
+inline bool Apu2A03::setDMCBuffer()
 {
+	if (DMC.memory_reader.remaining_bytes <= 0) return false;
 	uint8_t value = bus->cpuRead(DMC.memory_reader.address);
-	if (DMC.memory_reader.remaining_bytes <= 0) return;
 
     DMC.sample_buffer = value;
     DMC.sample_buffer_empty = false;
@@ -575,6 +576,7 @@ inline void Apu2A03::setDMCBuffer()
             DMC.memory_reader.address = DMC.sample_address;
             DMC.memory_reader.remaining_bytes = DMC.sample_length;
         }
-        else if (DMC.IRQ_flag) IRQ = true;
+        else if (DMC.IRQ_flag) dmcIRQ = true;
     }
+    return true;
 }

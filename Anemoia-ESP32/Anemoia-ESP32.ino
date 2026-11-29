@@ -7,6 +7,7 @@
 
 #include "Board349.h"
 #include "bus.h"
+#include "Performance.h"
 
 namespace {
 Board349 board;
@@ -49,6 +50,7 @@ void showControls() {
     textAt(565, 9, "BOOT / START", 1, Accent);
     button(496, 62, 48, 48, "B");
     button(573, 62, 48, 48, "A");
+    board.enableVolumeControls();
     board.present();
 }
 
@@ -126,10 +128,6 @@ void chooseRom() {
     }
 }
 
-void runAudio(void* context) {
-    auto& apu = *static_cast<Apu2A03*>(context);
-    while (true) apu.clock();
-}
 }
 
 void setup() {
@@ -157,20 +155,45 @@ void loop() {
     nes.reset();
     showControls();
 
-    if (audioReady) xTaskCreatePinnedToCore(runAudio, "NES audio", 4096, &nes.cpu.apu, 3, nullptr, 0);
+    Serial.println(board.startDisplayOutput() ? "LCD async output ready" : "LCD synchronous fallback");
+    if (audioReady) Serial.println(board.startAudioOutput() ? "PCM output task ready" : "PCM output task unavailable");
 
     int64_t nextFrame = esp_timer_get_time();
-    unsigned startupFrames = 0;
-    const int64_t started = nextFrame;
+    unsigned frames = 0, late = 0, lastDisplayed = board.displayedFrames();
+    unsigned lastBackpressure = board.displayBackpressureUs();
+    int64_t started = nextFrame, inputUs = 0, emulationUs = 0, worstUs = 0;
     while (true) {
+        const int64_t frameStart = esp_timer_get_time();
         nes.controller = board.readButtons();
+        const int64_t inputEnd = esp_timer_get_time();
         nes.clock();
-        if (startupFrames < 60 && ++startupFrames == 60) Serial.printf("NES emulation running (%.1f FPS over first 60 frames)\n",
-                          60000000.0 / (esp_timer_get_time() - started));
+        const int64_t frameEnd = esp_timer_get_time();
+        inputUs += inputEnd - frameStart;
+        emulationUs += frameEnd - inputEnd;
+        worstUs = std::max(worstUs, frameEnd - frameStart);
+        late += (frameEnd - frameStart > NesPerf::FrameUs);
+        if (++frames == 120) {
+            const unsigned displayed = board.displayedFrames(), backpressure = board.displayBackpressureUs();
+            const double seconds = (frameEnd - started) / 1000000.0;
+            Serial.printf("NES perf: %.2f FPS emu=%.2f FPS input=%lld us core+queue=%lld us worst=%lld us over-budget=%u/120 displayWait=%u us/frame volume=%d%% audioDrops=%u audioStarves=%u\n",
+                (displayed - lastDisplayed) / seconds, frames / seconds, (long long)(inputUs / frames),
+                (long long)(emulationUs / frames), (long long)worstUs, late,
+                (backpressure - lastBackpressure) / frames, board.volumePercent(), board.audioDrops(), board.audioStarves());
+            lastDisplayed = displayed;
+            lastBackpressure = backpressure;
+            started = frameEnd;
+            frames = late = 0;
+            inputUs = emulationUs = worstUs = 0;
+        }
 
-        nextFrame += 16639;
-        const int64_t remaining = nextFrame - esp_timer_get_time();
-        if (remaining > 1000) delay(remaining / 1000);
-        else if (remaining < -16639) nextFrame = esp_timer_get_time();
+        nextFrame += NesPerf::FrameUs;
+        int64_t remaining = nextFrame - esp_timer_get_time();
+        if (remaining > 2000) delay((remaining - 1000) / 1000);
+        remaining = nextFrame - esp_timer_get_time();
+        if (remaining > 0) delayMicroseconds(static_cast<uint32_t>(remaining));
+        else if (remaining < -NesPerf::FrameUs) {
+            nextFrame = esp_timer_get_time();
+            delay(1); // give the idle task time even under sustained overload
+        }
     }
 }

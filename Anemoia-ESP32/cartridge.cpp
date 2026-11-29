@@ -29,6 +29,16 @@ Cartridge::Cartridge(File file) : rom(std::move(file))
     prg_base = sizeof(cartridge_header) + (header.mapper1 & 0x04 ? 512 : 0);
     chr_base = prg_base + (number_PRG_banks * 16384);
     if (rom.size() < chr_base + number_CHR_banks * 8192u) return;
+    // MMC3 games switch CHR/PRG banks frequently. Keep ROM in PSRAM if available.
+    if (mapper_ID == 4 && number_CHR_banks != 0) {
+        const size_t bytes = size_t(number_PRG_banks) * 16384 + size_t(number_CHR_banks) * 8192;
+        preloaded = static_cast<uint8_t*>(ps_malloc(bytes));
+        if (preloaded && (!rom.seek(prg_base) || rom.read(preloaded, bytes) != bytes)) {
+            free(preloaded);
+            preloaded = nullptr;
+        }
+        Serial.printf("MMC3 ROM preload: %s (%u bytes)\n", preloaded ? "PSRAM" : "LittleFS fallback", unsigned(bytes));
+    }
     switch (mapper_ID)
     {
         case 0: mapper = createMapper000(number_PRG_banks, number_CHR_banks, this); break;
@@ -41,7 +51,18 @@ Cartridge::Cartridge(File file) : rom(std::move(file))
 
 Cartridge::~Cartridge()
 {
+    free(preloaded);
+}
 
+IRAM_ATTR uint8_t* Cartridge::preloadedBank(uint8_t id, uint32_t size, Mapper::ROM_TYPE type)
+{
+    if (!preloaded || !size) return nullptr;
+    const uint32_t prgBytes = uint32_t(number_PRG_banks) * 16384;
+    const uint32_t bytes = type == Mapper::PRG_ROM ? prgBytes : uint32_t(number_CHR_banks) * 8192;
+    const uint32_t banks = bytes / size;
+    if (!banks) return nullptr;
+    const uint32_t offset = (uint32_t(id) % banks) * size;
+    return preloaded + (type == Mapper::PRG_ROM ? 0 : prgBytes) + offset;
 }
 
 

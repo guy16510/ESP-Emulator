@@ -29,6 +29,7 @@ IRAM_ATTR void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32
 
 IRAM_ATTR uint8_t* getBank(BankCache* cache, uint8_t bank_id, Mapper::ROM_TYPE rom)
 {
+    if (auto* direct = cache->cart->preloadedBank(bank_id, cache->banks[0].size, rom)) return direct;
     cache->tick++;
 
     for (int i = 0, n = cache->num_banks; i < n; i++)

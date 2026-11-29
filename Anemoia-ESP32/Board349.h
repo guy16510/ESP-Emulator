@@ -10,6 +10,8 @@ public:
 
     bool begin();
     bool beginAudio();
+    void enableVolumeControls();
+    static int volumePercent();
     static bool writeAudio(const uint16_t* stereo, size_t bytes);
     void clear();
     void present();
@@ -18,6 +20,10 @@ public:
     GFXcanvas16& canvas() { return surface; }
 
 private:
+    void presentRegion(int left, int width);
+    void drawVolumeControls();
+    bool volumeControls = false;
+    int previousVolumeTouch = 0;
     class Canvas : public GFXcanvas16 {
     public:
         Canvas() : GFXcanvas16(Width, Height, false) {}

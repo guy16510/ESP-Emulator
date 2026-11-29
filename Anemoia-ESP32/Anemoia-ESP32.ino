@@ -49,6 +49,7 @@ void showControls() {
     textAt(565, 9, "BOOT / START", 1, Accent);
     button(496, 62, 48, 48, "B");
     button(573, 62, 48, 48, "A");
+    board.enableVolumeControls();
     board.present();
 }
 
@@ -160,13 +161,26 @@ void loop() {
     if (audioReady) xTaskCreatePinnedToCore(runAudio, "NES audio", 4096, &nes.cpu.apu, 3, nullptr, 0);
 
     int64_t nextFrame = esp_timer_get_time();
-    unsigned startupFrames = 0;
-    const int64_t started = nextFrame;
+    unsigned frames = 0, late = 0;
+    int64_t started = nextFrame, inputUs = 0, emulationUs = 0, worstUs = 0;
     while (true) {
+        const int64_t frameStart = esp_timer_get_time();
         nes.controller = board.readButtons();
+        const int64_t inputEnd = esp_timer_get_time();
         nes.clock();
-        if (startupFrames < 60 && ++startupFrames == 60) Serial.printf("NES emulation running (%.1f FPS over first 60 frames)\n",
-                          60000000.0 / (esp_timer_get_time() - started));
+        const int64_t frameEnd = esp_timer_get_time();
+        inputUs += inputEnd - frameStart;
+        emulationUs += frameEnd - inputEnd;
+        worstUs = std::max(worstUs, frameEnd - frameStart);
+        late += (frameEnd - frameStart > 16639);
+        if (++frames == 120) {
+            Serial.printf("NES perf: %.2f FPS input=%lld us emu+LCD=%lld us worst=%lld us over-budget=%u/120 volume=%d%%\n",
+                120000000.0 / (frameEnd - started), (long long)(inputUs / frames),
+                (long long)(emulationUs / frames), (long long)worstUs, late, board.volumePercent());
+            started = frameEnd;
+            frames = late = 0;
+            inputUs = emulationUs = worstUs = 0;
+        }
 
         nextFrame += 16639;
         const int64_t remaining = nextFrame - esp_timer_get_time();

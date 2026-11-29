@@ -14,11 +14,11 @@ Bus::~Bus()
 
 IRAM_ATTR void Bus::cpuWrite(uint16_t addr, uint8_t data)
 {
-    if (cart->cpuWrite(addr, data)) {}
-    else if ((addr & 0xE000) == 0x0000)
+    if ((addr & 0xE000) == 0x0000)
     {
         RAM[addr & 0x07FF] = data;
     }
+    else if (addr >= 0x6000) { cart->cpuWrite(addr, data); }
     else if ((addr & 0xE000) == 0x2000)
     {
         ppu.cpuWrite(addr, data);
@@ -45,11 +45,11 @@ IRAM_ATTR uint8_t Bus::cpuRead(uint16_t addr)
 {
     uint8_t data = 0x00;
 
-    if (cart->cpuRead(addr, data)) {}
-    else if ((addr & 0xE000) == 0x0000)
+    if ((addr & 0xE000) == 0x0000)
     {   
         data = RAM[addr & 0x07FF];
     }
+    else if (addr >= 0x6000) { cart->cpuRead(addr, data); }
     else if ((addr & 0xE000) == 0x2000)
     {
         data = ppu.cpuRead(addr);

@@ -7,11 +7,15 @@
 #include <esp_heap_caps.h>
 #include <esp_lcd_io_spi.h>
 #include "bus.h"
+#include "Performance.h"
+#include <atomic>
+#include <algorithm>
 
 namespace {
 constexpr int Chunk = 128;
-constexpr int GameWidth = 300;
-constexpr int GameLeft = (Board349::Width - GameWidth) / 2;
+constexpr int GameWidth = NesPerf::GameWidth;
+constexpr int GameLeft = NesPerf::GameLeft;
+std::atomic<int> gameVolume{70};
 constexpr uint8_t Expander = 0x20;
 constexpr uint8_t Codec = 0x18;
 constexpr int BootButtonPin = 0;
@@ -142,24 +146,27 @@ bool Board349::begin() {
 
 void Board349::clear() { surface.fillScreen(0); }
 
-void Board349::present() {
+void Board349::present() { presentRegion(0, Width); }
+
+void Board349::presentRegion(int left, int width) {
     const uint8_t columns[] = {0, 0, 0, Height - 1};
+    const auto pages = NesPerf::pageAddress(left, width);
     const auto* pixels = surface.getBuffer();
-    if (esp_lcd_panel_io_tx_param(panel, paramCommand(0x2a), columns, sizeof(columns)) != ESP_OK) {
+    if (esp_lcd_panel_io_tx_param(panel, paramCommand(0x2a), columns, sizeof(columns)) != ESP_OK ||
+        esp_lcd_panel_io_tx_param(panel, paramCommand(0x2b), pages.data(), pages.size()) != ESP_OK) {
         Serial.println("LCD address setup failed");
         ESP.restart();
         return;
     }
-    for (int x = 0; x < Width; x += Chunk) {
-        auto* target = dmaBuffer;
-        for (int i = 0; i < Chunk; ++i) {
-            const auto* column = pixels + x + i;
-            for (int y = Height - 1; y >= 0; --y) {
-                *target++ = __builtin_bswap16(column[y * Width]);
-            }
+    for (int x = left; x < left + width; x += Chunk) {
+        const int span = std::min(Chunk, left + width - x);
+        for (int y = 0; y < Height; ++y) {
+            const auto* row = pixels + y * Width + x;
+            for (int i = 0; i < span; ++i)
+                dmaBuffer[i * Height + Height - 1 - y] = __builtin_bswap16(row[i]);
         }
-        if (esp_lcd_panel_io_tx_color(panel, pixelCommand(x == 0 ? 0x2c : 0x3c), dmaBuffer,
-                                     Height * Chunk * sizeof(uint16_t)) != ESP_OK
+        if (esp_lcd_panel_io_tx_color(panel, pixelCommand(x == left ? 0x2c : 0x3c), dmaBuffer,
+                                     Height * span * sizeof(uint16_t)) != ESP_OK
             || xSemaphoreTake(dmaDone, pdMS_TO_TICKS(100)) != pdTRUE) {
             Serial.println("LCD transfer failed");
             ESP.restart();
@@ -175,7 +182,26 @@ void Board349::drawScanlines(int first, int count, const uint16_t* pixels) {
         auto* target = frame + y * Width + GameLeft;
         for (int x = 0; x < GameWidth; ++x) target[x] = line[sourcePixel(x)];
     }
-    if (first + count == 240) present();
+    if (first + count == 240) presentRegion(GameLeft, GameWidth);
+}
+
+int Board349::volumePercent() { return gameVolume.load(std::memory_order_relaxed); }
+
+void Board349::drawVolumeControls() {
+    surface.fillRect(485, 23, 155, 25, 0);
+    surface.drawRoundRect(486, 24, 70, 23, 4, 0x7bef);
+    surface.drawRoundRect(568, 24, 70, 23, 4, 0x7bef);
+    surface.setTextSize(1);
+    surface.setTextColor(0xffff);
+    surface.setCursor(492, 32);
+    surface.printf("- %d%%", volumePercent());
+    surface.setCursor(580, 32);
+    surface.print("VOL +");
+}
+
+void Board349::enableVolumeControls() {
+    volumeControls = true;
+    drawVolumeControls();
 }
 
 uint8_t Board349::readButtons() {
@@ -183,6 +209,7 @@ uint8_t Board349::readButtons() {
     uint8_t buttons = 0;
     if (digitalRead(BootButtonPin) == LOW) buttons |= Bus::Start;
     if (digitalRead(PowerButtonPin) == LOW) buttons |= Bus::Select;
+    int volumeTouch = 0;
     Wire1.beginTransmission(0x3b);
     Wire1.write(command, sizeof(command));
     if (Wire1.endTransmission(false) != 0 || Wire1.requestFrom(uint8_t{0x3b}, uint8_t{14}) != 14) return buttons;
@@ -193,8 +220,21 @@ uint8_t Board349::readButtons() {
         const uint8_t* record = data + 2 + point * 6;
         const int x = Width - 1 - (((record[0] & 15) << 8) | record[1]);
         const int y = Height - 1 - (((record[2] & 15) << 8) | record[3]);
-        if ((record[0] >> 6) != 1 && x >= 0 && y >= 0) buttons |= touchButton(x, y);
+        if ((record[0] >> 6) != 1 && x >= 0 && y >= 0) {
+            const int change = volumeControls ? NesPerf::volumeTouch(x, y) : 0;
+            if (change) volumeTouch = change;
+            else buttons |= touchButton(x, y);
+        }
     }
+    if (volumeTouch && !previousVolumeTouch) {
+        const int next = NesPerf::clampVolume(volumePercent() + volumeTouch * 10);
+        if (next != volumePercent()) {
+            gameVolume.store(next, std::memory_order_relaxed);
+            drawVolumeControls();
+            presentRegion(485, 155);
+        }
+    }
+    previousVolumeTouch = volumeTouch;
     return buttons;
 }
 

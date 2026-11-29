@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "apu2A03.h"
 #include "bus.h"
 #include "cpu6502.h"
@@ -368,7 +369,7 @@ IRAM_ATTR void Apu2A03::generateSample()
     static int32_t dc = 0;
     const int32_t sample = audio_buffer[index] * 120;
     dc += (sample - dc) >> 8;
-    audio_buffer[index] = audio_buffer[index + 1] = static_cast<int16_t>(sample - dc);
+    audio_buffer[index] = audio_buffer[index + 1] = NesPerf::scaleSample(static_cast<int16_t>(sample - dc), Board349::volumePercent());
 
 	// Reset audio buffer index once filled
 	buffer_index++;

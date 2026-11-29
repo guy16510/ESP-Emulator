@@ -13,3 +13,5 @@ g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
   -o "$tmp/core-test"
 # Mapper objects are lifetime-long in firmware; leak checking is tracked separately.
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$tmp/core-test"
+
+python3 tests/check-hardware-perf.py --self-test

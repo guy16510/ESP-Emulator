@@ -156,7 +156,7 @@ void loop() {
     showControls();
 
     Serial.println(board.startDisplayOutput() ? "LCD async output ready" : "LCD synchronous fallback");
-    if (audioReady && !board.startAudioOutput()) Serial.println("PCM output task unavailable");
+    if (audioReady) Serial.println(board.startAudioOutput() ? "PCM output task ready" : "PCM output task unavailable");
 
     int64_t nextFrame = esp_timer_get_time();
     unsigned frames = 0, late = 0, lastDisplayed = board.displayedFrames();
@@ -171,7 +171,7 @@ void loop() {
         inputUs += inputEnd - frameStart;
         emulationUs += frameEnd - inputEnd;
         worstUs = std::max(worstUs, frameEnd - frameStart);
-        late += (frameEnd - frameStart > 16639);
+        late += (frameEnd - frameStart > NesPerf::FrameUs);
         if (++frames == 120) {
             const unsigned displayed = board.displayedFrames(), backpressure = board.displayBackpressureUs();
             const double seconds = (frameEnd - started) / 1000000.0;

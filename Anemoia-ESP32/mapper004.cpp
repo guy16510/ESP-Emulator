@@ -21,7 +21,8 @@ struct Mapper004_state
     uint8_t bank_data = 0x00; // Bank data register
 	uint8_t IRQ_latch = 0x00; // IRQ latch register
 	uint8_t IRQ_counter = 0x00;
-	bool IRQ_enable = false; // IRQ enable/disable register
+	bool IRQ_reload = false;
+    bool IRQ_enable = false; // IRQ enable/disable register
 
     uint8_t PRG_ROM_bank_mode = 0;
 	uint8_t CHR_ROM_bank_mode = 0;
@@ -132,16 +133,17 @@ IRAM_ATTR bool Mapper004_cpuWrite(Mapper* mapper, uint16_t addr, uint8_t data)
 
 	// IRQ latch (even address) | IRQ reload (odd address)
 	case 0xC000:
-		state->IRQ_latch = data - 1;
+		state->IRQ_latch = data;
 		break;
 	
 	case 0xC001:
-		state->IRQ_counter = 0;
+		state->IRQ_reload = true;
 		break;
 
 	// IRQ disable (even address) | IRQ enable (odd address)
 	case 0xE000:
 		state->IRQ_enable = false;
+        state->cart->clearIRQ();
 		break;
 
 	case 0xE001:
@@ -179,14 +181,13 @@ IRAM_ATTR uint8_t* Mapper004_ppuReadPtr(Mapper* mapper, uint16_t addr)
 IRAM_ATTR void Mapper004_scanline(Mapper* mapper)
 {
     Mapper004_state* state = (Mapper004_state*)mapper->state;
-	if (state->IRQ_counter == 0)
-		state->IRQ_counter = state->IRQ_latch;
-	else 
-    {
-        state->IRQ_counter--;
-        if ((state->IRQ_counter == 0) && state->IRQ_enable) 
-		    state->cart->IRQ();
-    }
+	if (state->IRQ_counter == 0 || state->IRQ_reload)
+        state->IRQ_counter = state->IRQ_latch;
+    else
+        --state->IRQ_counter;
+    state->IRQ_reload = false;
+    if (state->IRQ_counter == 0 && state->IRQ_enable)
+        state->cart->IRQ();
 }
 
 const MapperVTable Mapper004_vtable = {

@@ -169,6 +169,8 @@ IRAM_ATTR void Ppu2C02::renderScanline(uint16_t scanline)
     transferScroll(scanline);
     renderBackground();
     renderSprites(scanline);
+    // Approximate the MMC3 A12 edge once per rendered scanline, independent of sprites being visible.
+    if (mask.render_background || mask.render_sprite) cart->ppuScanline();
     incrementY();
     finishScanline(scanline);
 }
@@ -411,7 +413,6 @@ inline void Ppu2C02::renderSprites(uint16_t scanline)
     }
 
     ptr_buffer = buffer_offset;
-    cart->ppuScanline();
 }
 
 void Ppu2C02::fakeSpriteHit(uint16_t scanline)

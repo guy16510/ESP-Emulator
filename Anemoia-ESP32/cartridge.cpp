@@ -121,3 +121,4 @@ void Cartridge::IRQ()
 {
     bus->IRQ();
 }
+void Cartridge::clearIRQ() { bus->clearIRQ(); }

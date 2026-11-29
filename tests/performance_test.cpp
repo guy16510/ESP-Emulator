@@ -10,7 +10,7 @@ std::array<uint8_t, 32 * 8192> prg{};
 std::array<uint8_t, 128 * 1024> chr{};
 bool usePreload = false;
 unsigned reads = 0;
-unsigned irqCount = 0;
+unsigned irqCount = 0, irqClears = 0;
 }
 
 Cartridge::Cartridge(File) {}
@@ -33,6 +33,7 @@ uint8_t* Cartridge::preloadedBank(uint8_t id, uint32_t size, Mapper::ROM_TYPE ty
 }
 void Cartridge::setMirrorMode(MIRROR mode) { mirror = mode; }
 void Cartridge::IRQ() { ++irqCount; }
+void Cartridge::clearIRQ() { ++irqClears; }
 
 static void testMapper(bool preload) {
     usePreload = preload;
@@ -85,6 +86,24 @@ static void testMapper(bool preload) {
     assert(cpu(0x6000) == 0x5a);
     ops.cpuWrite(&mapper, 0xa000, 1);
     assert(cart.mirror == Cartridge::HORIZONTAL);
+    irqCount = irqClears = 0;
+    ops.cpuWrite(&mapper, 0xc000, 2);
+    ops.cpuWrite(&mapper, 0xc001, 0);
+    ops.cpuWrite(&mapper, 0xe001, 0);
+    ops.scanline(&mapper);
+    ops.scanline(&mapper);
+    assert(irqCount == 0);
+    ops.scanline(&mapper);
+    assert(irqCount == 1);
+    ops.cpuWrite(&mapper, 0xe000, 0);
+    assert(irqClears == 1);
+    ops.scanline(&mapper); ops.scanline(&mapper); ops.scanline(&mapper);
+    assert(irqCount == 1);
+    ops.cpuWrite(&mapper, 0xc000, 0);
+    ops.cpuWrite(&mapper, 0xc001, 0);
+    ops.cpuWrite(&mapper, 0xe001, 0);
+    ops.scanline(&mapper);
+    assert(irqCount == 2);
     assert(preload ? reads == 0 : reads > 0);
     std::printf("MMC3 %s: %u synthetic bank reads\n", preload ? "preloaded" : "cached", reads);
 }

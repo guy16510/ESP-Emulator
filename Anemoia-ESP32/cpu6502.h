@@ -40,6 +40,7 @@ public:
     void reset();
 
     void IRQ();
+    void setMapperIRQ(bool asserted) { mapperIRQ = asserted; }
     void NMI();
 
     void connectBus(Bus* n) { bus = n; }
@@ -61,6 +62,7 @@ public:
 
 private: 
 	Bus* bus = nullptr;
+    bool mapperIRQ = false;
     unsigned apuPhase = 0;
     void advanceApu(unsigned elapsed);
     bool addrmode_immediate = false;

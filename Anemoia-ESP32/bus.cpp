@@ -156,10 +156,11 @@ IRAM_ATTR void Bus::renderImage(uint16_t scanline)
 
 IRAM_ATTR void Bus::IRQ()
 {
-    cpu.IRQ();
+    cpu.setMapperIRQ(true);
 }
 
 IRAM_ATTR void Bus::NMI()
 {
     cpu.NMI();
 }
+void Bus::clearIRQ() { cpu.setMapperIRQ(false); }

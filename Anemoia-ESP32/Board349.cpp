@@ -5,6 +5,7 @@
 #include <cmath>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 #include <esp_lcd_io_spi.h>
 #include "bus.h"
 #include "Performance.h"

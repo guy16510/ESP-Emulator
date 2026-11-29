@@ -41,6 +41,7 @@ public:
     void setMirrorMode(MIRROR mirror);
     void connectBus(Bus* n) { bus = n; }
     void IRQ();
+    void clearIRQ();
 
     uint8_t hardware_mirror;
     uint8_t mirror = HORIZONTAL;

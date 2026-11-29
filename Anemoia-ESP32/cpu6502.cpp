@@ -90,6 +90,7 @@ IRAM_ATTR void Cpu6502::clock(int i)
 {
     for (int remaining_cycles = i; remaining_cycles > 0; remaining_cycles--)
     {
+        if (cycles == 0 && (mapperIRQ || apu.IRQ || apu.dmcIRQ) && !GET_FLAG(I)) IRQ();
         if (cycles > 0) {
             const int elapsed = cycles < remaining_cycles ? cycles : remaining_cycles;
             cycles -= elapsed;
@@ -399,7 +400,7 @@ void Cpu6502::reset()
 	X = 0;
 	Y = 0;
 	SP = 0xFD;
-	status = 0x00 | U;
+	status = U | I;
 
 	addr_rel = 0x0000;
 	addr_abs = 0x0000;
@@ -407,6 +408,7 @@ void Cpu6502::reset()
 
 	cycles = 8;
     apuPhase = 0;
+    mapperIRQ = false;
 }
 
 IRAM_ATTR void Cpu6502::apuWrite(uint16_t addr, uint8_t data)

@@ -5,14 +5,14 @@
 #include <chrono>
 
 namespace {
-unsigned scanlines = 0, displayedFrames = 0, audioSamples = 0, nonzeroSamples = 0;
+unsigned scanlines = 0, hostDisplayedFrames = 0, audioSamples = 0, nonzeroSamples = 0;
 }
 void Board349::clear() {}
 void Board349::drawScanlines(int first, int count, const uint16_t* pixels) {
     assert(first == int(scanlines % 240));
     assert(pixels && count == 8);
     scanlines += count;
-    if (first + count == 240) ++displayedFrames;
+    if (first + count == 240) ++hostDisplayedFrames;
 }
 int Board349::volumePercent() { return 100; }
 void Board349::enqueueAudio(const uint16_t* stereo) {
@@ -64,12 +64,12 @@ int main() {
     const auto begin = std::chrono::steady_clock::now();
     for (int frame=0; frame<60; ++frame) bus.clock();
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
-    assert(displayedFrames == 60 && scanlines == 14400);
+    assert(hostDisplayedFrames == 60 && scanlines == 14400);
     // 60 frames at 29,780 cycles, half-rate APU, 48 kHz, rounded to complete PCM blocks.
     const unsigned expected = (uint64_t(60)*NesPerf::FrameCycles/2*48000)/894886;
     assert(audioSamples <= expected && expected-audioSamples <= AUDIO_BUFFER_SIZE+1);
     assert(nonzeroSamples > 0);
     assert(bus.cpu.PC >= 0xe01a && bus.cpu.PC <= 0xe01f);
     std::printf("Core integration: %u frames, %u PCM samples (%u nonzero), host throughput %.1f FPS (not ESP32 FPS)\n",
-        displayedFrames, audioSamples, nonzeroSamples, 60/elapsed);
+        hostDisplayedFrames, audioSamples, nonzeroSamples, 60/elapsed);
 }

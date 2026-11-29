@@ -1,0 +1,11 @@
+/build/
+/libraries/
+/phosphor/
+/nes/
+/rom-*/
+/flash-internal-test.sh
+/ws-tree.json
+*.nes
+*.bin
+*.log
+.DS_Store

@@ -155,26 +155,32 @@ void loop() {
     nes.reset();
     showControls();
 
+    Serial.println(board.startDisplayOutput() ? "LCD async output ready" : "LCD synchronous fallback");
     if (audioReady && !board.startAudioOutput()) Serial.println("PCM output task unavailable");
 
     int64_t nextFrame = esp_timer_get_time();
-    unsigned frames = 0, late = 0;
+    unsigned frames = 0, late = 0, lastDisplayed = board.displayedFrames();
+    unsigned lastBackpressure = board.displayBackpressureUs();
     int64_t started = nextFrame, inputUs = 0, emulationUs = 0, worstUs = 0;
     while (true) {
         const int64_t frameStart = esp_timer_get_time();
         nes.controller = board.readButtons();
         const int64_t inputEnd = esp_timer_get_time();
         nes.clock();
-        board.waitDisplay(); // telemetry counts completed display frames, not queued transfers
         const int64_t frameEnd = esp_timer_get_time();
         inputUs += inputEnd - frameStart;
         emulationUs += frameEnd - inputEnd;
         worstUs = std::max(worstUs, frameEnd - frameStart);
         late += (frameEnd - frameStart > 16639);
         if (++frames == 120) {
-            Serial.printf("NES perf: %.2f FPS input=%lld us emu+LCD=%lld us worst=%lld us over-budget=%u/120 volume=%d%% audioDrops=%u audioStarves=%u\n",
-                120000000.0 / (frameEnd - started), (long long)(inputUs / frames),
-                (long long)(emulationUs / frames), (long long)worstUs, late, board.volumePercent(), board.audioDrops(), board.audioStarves());
+            const unsigned displayed = board.displayedFrames(), backpressure = board.displayBackpressureUs();
+            const double seconds = (frameEnd - started) / 1000000.0;
+            Serial.printf("NES perf: %.2f FPS emu=%.2f FPS input=%lld us core+queue=%lld us worst=%lld us over-budget=%u/120 displayWait=%u us/frame volume=%d%% audioDrops=%u audioStarves=%u\n",
+                (displayed - lastDisplayed) / seconds, frames / seconds, (long long)(inputUs / frames),
+                (long long)(emulationUs / frames), (long long)worstUs, late,
+                (backpressure - lastBackpressure) / frames, board.volumePercent(), board.audioDrops(), board.audioStarves());
+            lastDisplayed = displayed;
+            lastBackpressure = backpressure;
             started = frameEnd;
             frames = late = 0;
             inputUs = emulationUs = worstUs = 0;

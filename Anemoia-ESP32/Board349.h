@@ -2,6 +2,7 @@
 
 #include <Adafruit_GFX.h>
 #include <esp_lcd_panel_io.h>
+#include <atomic>
 
 class Board349 {
 public:
@@ -15,7 +16,9 @@ public:
     static bool writeAudio(const uint16_t* stereo, size_t bytes);
     void clear();
     void present();
-    void waitDisplay();
+    bool startDisplayOutput();
+    unsigned displayedFrames() const { return completedFrames.load(std::memory_order_relaxed); }
+    unsigned displayBackpressureUs() const { return backpressureUs.load(std::memory_order_relaxed); }
     static bool startAudioOutput();
     static void enqueueAudio(const uint16_t* stereo);
     static unsigned audioDrops();
@@ -26,6 +29,16 @@ public:
 
 private:
     void presentRegion(int left, int width);
+    void sendRegion(int left, int width, const uint16_t* pixels, int stride);
+    void waitDisplay();
+    static void displayTask(void* context);
+    void stopDisplaySetup();
+    uint16_t* gameBuffers[2] = {};
+    QueueHandle_t readyFrames = nullptr, freeFrames = nullptr;
+    SemaphoreHandle_t displayLock = nullptr;
+    unsigned gameSlot = 0;
+    bool asyncDisplay = false;
+    std::atomic<unsigned> completedFrames{0}, backpressureUs{0};
     void drawVolumeControls();
     bool volumeControls = false;
     int previousVolumeTouch = 0;

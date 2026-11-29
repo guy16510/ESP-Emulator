@@ -145,7 +145,7 @@ bool Board349::begin() {
 
 void Board349::clear() { surface.fillScreen(0); }
 
-void Board349::present() { presentRegion(0, Width); waitDisplay(); }
+void Board349::present() { presentRegion(0, Width); }
 
 void Board349::waitDisplay() {
     if (!dmaPending) return;
@@ -157,10 +157,14 @@ void Board349::waitDisplay() {
 }
 
 void Board349::presentRegion(int left, int width) {
+    sendRegion(left, width, surface.getBuffer() + left, Width);
+}
+
+void Board349::sendRegion(int left, int width, const uint16_t* pixels, int stride) {
+    if (displayLock) xSemaphoreTake(displayLock, portMAX_DELAY);
     waitDisplay();
     const uint8_t columns[] = {0, 0, 0, Height - 1};
     const auto pages = NesPerf::pageAddress(left, width);
-    const auto* pixels = surface.getBuffer();
     if (esp_lcd_panel_io_tx_param(panel, paramCommand(0x2a), columns, sizeof(columns)) != ESP_OK ||
         esp_lcd_panel_io_tx_param(panel, paramCommand(0x2b), pages.data(), pages.size()) != ESP_OK) {
         Serial.println("LCD address setup failed");
@@ -171,7 +175,7 @@ void Board349::presentRegion(int left, int width) {
         const int span = std::min(Chunk, left + width - x);
         auto* dmaBuffer = dmaBuffers[dmaIndex];
         for (int y = 0; y < Height; ++y) {
-            const auto* row = pixels + y * Width + x;
+            const auto* row = pixels + y * stride + x - left;
             for (int i = 0; i < span; ++i)
                 dmaBuffer[i * Height + Height - 1 - y] = __builtin_bswap16(row[i]);
         }
@@ -186,18 +190,79 @@ void Board349::presentRegion(int left, int width) {
         dmaPending = true;
         dmaIndex ^= 1;
     }
+    waitDisplay();
+    if (displayLock) xSemaphoreGive(displayLock);
+}
+
+bool Board349::startDisplayOutput() {
+    for (auto& buffer : gameBuffers) buffer = static_cast<uint16_t*>(ps_malloc(GameWidth * Height * sizeof(uint16_t)));
+    readyFrames = xQueueCreate(2, sizeof(unsigned));
+    freeFrames = xQueueCreate(2, sizeof(unsigned));
+    displayLock = xSemaphoreCreateMutex();
+    if (!gameBuffers[0] || !gameBuffers[1] || !readyFrames || !freeFrames || !displayLock) {
+        stopDisplaySetup();
+        return false;
+    }
+    for (unsigned slot = 0; slot < 2; ++slot) xQueueSend(freeFrames, &slot, 0);
+    if (xTaskCreatePinnedToCore(displayTask, "NES LCD", 4096, this, 2, nullptr, 0) != pdPASS) {
+        stopDisplaySetup();
+        return false;
+    }
+    asyncDisplay = true;
+    return true;
+}
+
+void Board349::stopDisplaySetup() {
+    if (readyFrames) vQueueDelete(readyFrames);
+    if (freeFrames) vQueueDelete(freeFrames);
+    if (displayLock) vSemaphoreDelete(displayLock);
+    readyFrames = freeFrames = nullptr;
+    displayLock = nullptr;
+    for (auto& buffer : gameBuffers) { free(buffer); buffer = nullptr; }
+}
+
+void Board349::displayTask(void* context) {
+    auto& board = *static_cast<Board349*>(context);
+    unsigned slot = 0;
+    while (true) {
+        if (xQueueReceive(board.readyFrames, &slot, portMAX_DELAY) != pdTRUE) continue;
+        board.sendRegion(GameLeft, GameWidth, board.gameBuffers[slot], GameWidth);
+        ++board.completedFrames;
+        // Return ownership only after the final DMA completion.
+        xQueueSend(board.freeFrames, &slot, portMAX_DELAY);
+    }
 }
 
 void Board349::drawScanlines(int first, int count, const uint16_t* pixels) {
-    // Nearest-neighbor scaling from 256x240 to 300x172, with touch controls in the side margins.
-    auto* frame = surface.getBuffer();
+    // Each frame slot is exclusively owned by the producer or display worker.
+    if (asyncDisplay && first == 0) {
+        const int64_t start = esp_timer_get_time();
+        if (xQueueReceive(freeFrames, &gameSlot, pdMS_TO_TICKS(100)) != pdTRUE) {
+            Serial.println("LCD frame queue stalled");
+            ESP.restart();
+            return;
+        }
+        backpressureUs.fetch_add(unsigned(esp_timer_get_time() - start), std::memory_order_relaxed);
+    }
+    const int stride = asyncDisplay ? GameWidth : Width;
+    auto* frame = asyncDisplay ? gameBuffers[gameSlot] : surface.getBuffer() + GameLeft;
     static constexpr auto xMap = NesPerf::makeXMap();
     for (int y = (first * Height + 239) / 240; y < ((first + count) * Height + 239) / 240; ++y) {
         const auto* line = pixels + (y * 240 / Height - first) * 256;
-        auto* target = frame + y * Width + GameLeft;
+        auto* target = frame + y * stride;
         for (int x = 0; x < GameWidth; ++x) target[x] = line[xMap[x]];
     }
-    if (first + count == 240) presentRegion(GameLeft, GameWidth);
+    if (first + count == 240) {
+        if (asyncDisplay) {
+            if (xQueueSend(readyFrames, &gameSlot, 0) != pdTRUE) {
+                Serial.println("LCD frame queue overflow");
+                ESP.restart();
+            }
+        } else {
+            presentRegion(GameLeft, GameWidth);
+            ++completedFrames;
+        }
+    }
 }
 
 int Board349::volumePercent() { return gameVolume.load(std::memory_order_relaxed); }

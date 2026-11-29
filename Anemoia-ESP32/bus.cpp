@@ -1,4 +1,5 @@
 #include "bus.h"
+#include "Performance.h"
 
 Bus::Bus()
 {
@@ -113,9 +114,9 @@ IRAM_ATTR void Bus::clock()
     // Scanline 240
     cpu.clock(113);
 
-    // Scanline 241-261
+    // Scanlines 241-260 (20 lines), followed by pre-render line 261.
     ppu.setVBlank();
-    cpu.clock(2501);
+    cpu.clock(NesPerf::VBlankCycles);
 
     ppu.clearVBlank();
     cpu.clock(114);

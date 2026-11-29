@@ -6,7 +6,7 @@
 
 #include "config.h"
 
-#define AUDIO_BUFFER_SIZE 512
+#define AUDIO_BUFFER_SIZE 256
 
 class Bus;
 class Cpu6502;

@@ -15,6 +15,11 @@ public:
     static bool writeAudio(const uint16_t* stereo, size_t bytes);
     void clear();
     void present();
+    void waitDisplay();
+    static bool startAudioOutput();
+    static void enqueueAudio(const uint16_t* stereo);
+    static unsigned audioDrops();
+    static unsigned audioStarves();
     void drawScanlines(int first, int count, const uint16_t* pixels);
     uint8_t readButtons();
     GFXcanvas16& canvas() { return surface; }
@@ -36,5 +41,7 @@ private:
     Canvas surface;
     esp_lcd_panel_io_handle_t panel = nullptr;
     SemaphoreHandle_t dmaDone = nullptr;
-    uint16_t* dmaBuffer = nullptr;
+    uint16_t* dmaBuffers[2] = {};
+    unsigned dmaIndex = 0;
+    bool dmaPending = false;
 };

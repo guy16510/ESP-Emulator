@@ -61,6 +61,8 @@ public:
 
 private: 
 	Bus* bus = nullptr;
+    unsigned apuPhase = 0;
+    void advanceApu(unsigned elapsed);
     bool addrmode_immediate = false;
     bool addrmode_implied = false;
     uint8_t additional_cycle1 = 0;

@@ -377,11 +377,7 @@ IRAM_ATTR void Apu2A03::generateSample()
     { 
         buffer_index = 0; 
 
-        static bool reportedError = false;
-        if (!Board349::writeAudio(audio_buffer, sizeof(audio_buffer)) && !reportedError) {
-            reportedError = true;
-            Serial.println("I2S game audio write failed");
-        }
+        Board349::enqueueAudio(audio_buffer);
     }
 }
 
@@ -557,8 +553,8 @@ IRAM_ATTR void Apu2A03::linearCounterClock(linear_counter& lin_counter)
 
 inline void Apu2A03::setDMCBuffer()
 {
-	uint8_t value = bus->cpuRead(DMC.memory_reader.address);
 	if (DMC.memory_reader.remaining_bytes <= 0) return;
+	uint8_t value = bus->cpuRead(DMC.memory_reader.address);
 
     DMC.sample_buffer = value;
     DMC.sample_buffer_empty = false;

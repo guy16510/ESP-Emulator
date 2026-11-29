@@ -7,6 +7,7 @@
 
 #include "Board349.h"
 #include "bus.h"
+#include "Performance.h"
 
 namespace {
 Board349 board;
@@ -127,10 +128,6 @@ void chooseRom() {
     }
 }
 
-void runAudio(void* context) {
-    auto& apu = *static_cast<Apu2A03*>(context);
-    while (true) apu.clock();
-}
 }
 
 void setup() {
@@ -158,7 +155,7 @@ void loop() {
     nes.reset();
     showControls();
 
-    if (audioReady) xTaskCreatePinnedToCore(runAudio, "NES audio", 4096, &nes.cpu.apu, 3, nullptr, 0);
+    if (audioReady && !board.startAudioOutput()) Serial.println("PCM output task unavailable");
 
     int64_t nextFrame = esp_timer_get_time();
     unsigned frames = 0, late = 0;
@@ -168,23 +165,29 @@ void loop() {
         nes.controller = board.readButtons();
         const int64_t inputEnd = esp_timer_get_time();
         nes.clock();
+        board.waitDisplay(); // telemetry counts completed display frames, not queued transfers
         const int64_t frameEnd = esp_timer_get_time();
         inputUs += inputEnd - frameStart;
         emulationUs += frameEnd - inputEnd;
         worstUs = std::max(worstUs, frameEnd - frameStart);
         late += (frameEnd - frameStart > 16639);
         if (++frames == 120) {
-            Serial.printf("NES perf: %.2f FPS input=%lld us emu+LCD=%lld us worst=%lld us over-budget=%u/120 volume=%d%%\n",
+            Serial.printf("NES perf: %.2f FPS input=%lld us emu+LCD=%lld us worst=%lld us over-budget=%u/120 volume=%d%% audioDrops=%u audioStarves=%u\n",
                 120000000.0 / (frameEnd - started), (long long)(inputUs / frames),
-                (long long)(emulationUs / frames), (long long)worstUs, late, board.volumePercent());
+                (long long)(emulationUs / frames), (long long)worstUs, late, board.volumePercent(), board.audioDrops(), board.audioStarves());
             started = frameEnd;
             frames = late = 0;
             inputUs = emulationUs = worstUs = 0;
         }
 
-        nextFrame += 16639;
-        const int64_t remaining = nextFrame - esp_timer_get_time();
-        if (remaining > 1000) delay(remaining / 1000);
-        else if (remaining < -16639) nextFrame = esp_timer_get_time();
+        nextFrame += NesPerf::FrameUs;
+        int64_t remaining = nextFrame - esp_timer_get_time();
+        if (remaining > 2000) delay((remaining - 1000) / 1000);
+        remaining = nextFrame - esp_timer_get_time();
+        if (remaining > 0) delayMicroseconds(static_cast<uint32_t>(remaining));
+        else if (remaining < -NesPerf::FrameUs) {
+            nextFrame = esp_timer_get_time();
+            delay(1); // give the idle task time even under sustained overload
+        }
     }
 }

@@ -12,7 +12,7 @@
 #include <algorithm>
 
 namespace {
-constexpr int Chunk = 128;
+constexpr int Chunk = 64;
 constexpr int GameWidth = NesPerf::GameWidth;
 constexpr int GameLeft = NesPerf::GameLeft;
 std::atomic<int> gameVolume{70};
@@ -85,8 +85,8 @@ bool Board349::begin() {
     if (!expanderOutput(6, true) || !expanderOutput(7, false)) return false;
 
     dmaDone = xSemaphoreCreateBinary();
-    dmaBuffer = static_cast<uint16_t*>(heap_caps_malloc(Height * Chunk * sizeof(uint16_t), MALLOC_CAP_DMA));
-    if (!dmaDone || !dmaBuffer) return false;
+    for (auto& buffer : dmaBuffers) buffer = static_cast<uint16_t*>(heap_caps_malloc(Height * Chunk * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    if (!dmaDone || !dmaBuffers[0] || !dmaBuffers[1]) return false;
 
     pinMode(21, INPUT_PULLUP);
     pinMode(BootButtonPin, INPUT_PULLUP);
@@ -145,9 +145,19 @@ bool Board349::begin() {
 
 void Board349::clear() { surface.fillScreen(0); }
 
-void Board349::present() { presentRegion(0, Width); }
+void Board349::present() { presentRegion(0, Width); waitDisplay(); }
+
+void Board349::waitDisplay() {
+    if (!dmaPending) return;
+    if (xSemaphoreTake(dmaDone, pdMS_TO_TICKS(100)) != pdTRUE) {
+        Serial.println("LCD DMA timeout");
+        ESP.restart();
+    }
+    dmaPending = false;
+}
 
 void Board349::presentRegion(int left, int width) {
+    waitDisplay();
     const uint8_t columns[] = {0, 0, 0, Height - 1};
     const auto pages = NesPerf::pageAddress(left, width);
     const auto* pixels = surface.getBuffer();
@@ -159,27 +169,33 @@ void Board349::presentRegion(int left, int width) {
     }
     for (int x = left; x < left + width; x += Chunk) {
         const int span = std::min(Chunk, left + width - x);
+        auto* dmaBuffer = dmaBuffers[dmaIndex];
         for (int y = 0; y < Height; ++y) {
             const auto* row = pixels + y * Width + x;
             for (int i = 0; i < span; ++i)
                 dmaBuffer[i * Height + Height - 1 - y] = __builtin_bswap16(row[i]);
         }
+        // Pack the next buffer while the preceding DMA transfer is active.
+        waitDisplay();
         if (esp_lcd_panel_io_tx_color(panel, pixelCommand(x == left ? 0x2c : 0x3c), dmaBuffer,
-                                     Height * span * sizeof(uint16_t)) != ESP_OK
-            || xSemaphoreTake(dmaDone, pdMS_TO_TICKS(100)) != pdTRUE) {
+                                     Height * span * sizeof(uint16_t)) != ESP_OK) {
             Serial.println("LCD transfer failed");
             ESP.restart();
+            return;
         }
+        dmaPending = true;
+        dmaIndex ^= 1;
     }
 }
 
 void Board349::drawScanlines(int first, int count, const uint16_t* pixels) {
     // Nearest-neighbor scaling from 256x240 to 300x172, with touch controls in the side margins.
     auto* frame = surface.getBuffer();
+    static constexpr auto xMap = NesPerf::makeXMap();
     for (int y = (first * Height + 239) / 240; y < ((first + count) * Height + 239) / 240; ++y) {
         const auto* line = pixels + (y * 240 / Height - first) * 256;
         auto* target = frame + y * Width + GameLeft;
-        for (int x = 0; x < GameWidth; ++x) target[x] = line[NesPerf::sourcePixel(x)];
+        for (int x = 0; x < GameWidth; ++x) target[x] = line[xMap[x]];
     }
     if (first + count == 240) presentRegion(GameLeft, GameWidth);
 }
@@ -239,12 +255,25 @@ uint8_t Board349::readButtons() {
 
 namespace {
 i2s_chan_handle_t audioTx = nullptr;
+QueueHandle_t audioQueue = nullptr;
+std::atomic<unsigned> droppedAudio{0}, starvedAudio{0};
+struct AudioBlock { uint16_t samples[AUDIO_BUFFER_SIZE * 2]; };
+void audioOutput(void*) {
+    AudioBlock block{};
+    while (true) {
+        if (xQueueReceive(audioQueue, &block, pdMS_TO_TICKS(20)) != pdTRUE) {
+            ++starvedAudio;
+            continue;
+        }
+        if (!Board349::writeAudio(block.samples, sizeof(block.samples))) ++droppedAudio;
+    }
+}
 }
 
 bool Board349::beginAudio() {
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    channel.dma_desc_num = 8;
-    channel.dma_frame_num = 512;
+    channel.dma_desc_num = 4;
+    channel.dma_frame_num = AUDIO_BUFFER_SIZE;
     channel.auto_clear = true;
     if (i2s_new_channel(&channel, &audioTx, nullptr) != ESP_OK) return false;
 
@@ -300,3 +329,20 @@ bool Board349::writeAudio(const uint16_t* stereo, size_t bytes) {
         && written == bytes;
 }
 
+
+bool Board349::startAudioOutput() {
+    if (!audioTx) return false;
+    audioQueue = xQueueCreate(4, sizeof(AudioBlock));
+    if (!audioQueue) return false;
+    if (xTaskCreatePinnedToCore(audioOutput, "NES PCM", 4096, nullptr, 3, nullptr, 0) != pdPASS) {
+        vQueueDelete(audioQueue);
+        audioQueue = nullptr;
+        return false;
+    }
+    return true;
+}
+void Board349::enqueueAudio(const uint16_t* stereo) {
+    if (audioQueue && xQueueSend(audioQueue, stereo, 0) != pdTRUE) ++droppedAudio;
+}
+unsigned Board349::audioDrops() { return droppedAudio.load(std::memory_order_relaxed); }
+unsigned Board349::audioStarves() { return starvedAudio.load(std::memory_order_relaxed); }

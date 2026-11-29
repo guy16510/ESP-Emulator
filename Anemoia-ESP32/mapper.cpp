@@ -1,12 +1,14 @@
 #include "mapper.h"
 #include "cartridge.h"
 
-IRAM_ATTR void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32_t bank_size, Cartridge* cart)
+IRAM_ATTR void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32_t bank_size, Cartridge* cart, bool direct)
 {
     cache->banks = banks;
-    cache->num_banks = num_banks;
+    cache->num_banks = direct ? 0 : num_banks;
+    cache->bank_size = bank_size;
     cache->tick = 0;
     cache->cart = cart;
+    if (direct) return;
 
     for (int i = 0; i < num_banks; i++)
     {
@@ -29,7 +31,7 @@ IRAM_ATTR void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32
 
 IRAM_ATTR uint8_t* getBank(BankCache* cache, uint8_t bank_id, Mapper::ROM_TYPE rom)
 {
-    if (auto* direct = cache->cart->preloadedBank(bank_id, cache->banks[0].size, rom)) return direct;
+    if (!cache->num_banks) return cache->cart->preloadedBank(bank_id, cache->bank_size, rom);
     cache->tick++;
 
     for (int i = 0, n = cache->num_banks; i < n; i++)

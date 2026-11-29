@@ -47,10 +47,11 @@ struct BankCache
     Bank* banks;
     uint8_t num_banks;
     uint32_t tick;
+    uint32_t bank_size;
     Cartridge* cart;
 };
 
-void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32_t bank_size, Cartridge* cart);
+void bankInit(BankCache* cache, Bank* banks, uint8_t num_banks, uint32_t bank_size, Cartridge* cart, bool direct = false);
 uint8_t* getBank(BankCache* cache, uint8_t bank_id, Mapper::ROM_TYPE rom);
 
 #endif

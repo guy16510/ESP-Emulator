@@ -8,7 +8,7 @@ struct Mapper004_state
     uint8_t number_CHR_banks;
     uint8_t* RAM;
 
-	uint8_t bank_register[8];
+	uint8_t bank_register[8] = {0, 2, 4, 5, 6, 7, 0, 0};
     uint8_t* ptr_PRG_bank_8K[4];
     uint8_t* ptr_CHR_bank_1K[8];
 
@@ -186,14 +186,14 @@ Mapper createMapper004(uint8_t PRG_banks, uint8_t CHR_banks, Cartridge* cart)
 {
     Mapper mapper;
     mapper.vtable = &Mapper004_vtable; 
-    Mapper004_state* state = new Mapper004_state;
+    Mapper004_state* state = new Mapper004_state{};
     state->number_PRG_banks = PRG_banks;
     state->number_CHR_banks = CHR_banks;
     state->cart = cart;
 
-    bankInit(&state->PRG_cache_8K, state->PRG_banks_8K, MAPPER004_NUM_PRG_BANKS_8K, 8*1024, cart);
-    bankInit(&state->CHR_cache_1K, state->CHR_banks_1K, MAPPER004_NUM_CHR_BANKS_1K, 1*1024, cart);
-    state->RAM = (uint8_t*)malloc(8*1024);
+    bankInit(&state->PRG_cache_8K, state->PRG_banks_8K, MAPPER004_NUM_PRG_BANKS_8K, 8*1024, cart, cart->preloadedBank(0, 8*1024, Mapper::PRG_ROM) != nullptr);
+    bankInit(&state->CHR_cache_1K, state->CHR_banks_1K, MAPPER004_NUM_CHR_BANKS_1K, 1*1024, cart, cart->preloadedBank(0, 1*1024, Mapper::CHR_ROM) != nullptr);
+    state->RAM = (uint8_t*)calloc(1, 8*1024);
 
 	state->ptr_PRG_bank_8K[0] = getBank(&state->PRG_cache_8K, 0, Mapper::ROM_TYPE::PRG_ROM);
 	state->ptr_PRG_bank_8K[1] = getBank(&state->PRG_cache_8K, 0, Mapper::ROM_TYPE::PRG_ROM);

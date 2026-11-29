@@ -18,7 +18,7 @@ Based on [Shim06/Anemoia-ESP32](https://github.com/Shim06/Anemoia-ESP32) via [Va
 
 Use the two touch buttons above A/B to decrease or increase volume by 10%, from mute to full volume. The initial game volume is 70%. Start/Select and D-pad/A/B retain their existing locations. Volume is not persisted between boots. The startup tone is unchanged.
 
-Normal gameplay updates only the 300 × 172 game area, leaving the controls untouched. This reduces the LCD payload by 53.125% (220160 to 103200 bytes per frame); it is not a measured FPS improvement. MMC3 cartridges with CHR ROM are preloaded into PSRAM, avoiding LittleFS bank reads during gameplay when preload succeeds. On preload failure the existing bank cache is used.
+Normal gameplay updates only the 300 × 172 game area, leaving the controls untouched. This reduces the LCD payload by 53.125% (220160 to 103200 bytes per frame); it is not a measured FPS improvement. MMC3 cartridges with CHR ROM are preloaded into PSRAM, avoiding LittleFS bank reads during gameplay when preload succeeds, and avoiding redundant 170 KiB bank-cache allocations. On preload failure the existing bank cache is used.
 
 CI builds the board firmware and runs native regression tests using synthetic mapper banks (no commercial ROM is included). See [Actions](https://github.com/guy16510/ESP-Emulator/actions). Use the application-only binary at 0x10000 to preserve existing ROM storage. The merged image erases the ROM partition and is for initial setup only.
 

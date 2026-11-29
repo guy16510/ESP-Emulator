@@ -12,6 +12,9 @@ constexpr int16_t scaleSample(int16_t sample, int volume) {
 constexpr int volumeTouch(int x, int y) {
     return y >= 24 && y < 47 ? (x >= 486 && x < 556 ? -1 : x >= 568 && x < 638 ? 1 : 0) : 0;
 }
+constexpr uint32_t bankOffset(uint8_t id, uint32_t size, uint32_t bytes) {
+    return size && bytes >= size ? (uint32_t(id) % (bytes / size)) * size : 0;
+}
 constexpr std::array<uint8_t, 4> pageAddress(int left, int width) {
     const int end = left + width - 1;
     return {uint8_t(left >> 8), uint8_t(left), uint8_t(end >> 8), uint8_t(end)};

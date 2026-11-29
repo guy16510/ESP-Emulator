@@ -6,6 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
+  host-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test display geometry, volume and MMC3 mapper
+        run: bash tests/run-host-tests.sh
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

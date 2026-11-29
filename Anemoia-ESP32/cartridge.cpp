@@ -1,5 +1,6 @@
 #include "cartridge.h"
 #include "bus.h"
+#include "Performance.h"
 
 Cartridge::Cartridge(File file) : rom(std::move(file))
 {
@@ -61,7 +62,7 @@ IRAM_ATTR uint8_t* Cartridge::preloadedBank(uint8_t id, uint32_t size, Mapper::R
     const uint32_t bytes = type == Mapper::PRG_ROM ? prgBytes : uint32_t(number_CHR_banks) * 8192;
     const uint32_t banks = bytes / size;
     if (!banks) return nullptr;
-    const uint32_t offset = (uint32_t(id) % banks) * size;
+    const uint32_t offset = NesPerf::bankOffset(id, size, bytes);
     return preloaded + (type == Mapper::PRG_ROM ? 0 : prgBytes) + offset;
 }
 

@@ -13,3 +13,20 @@ Pack your own ROMs at the filesystem root using `mklittlefs -c nes -b 4096 -p 25
 ## Credits
 
 Based on [Shim06/Anemoia-ESP32](https://github.com/Shim06/Anemoia-ESP32) via [VaAndCob/Anemoia-ESP32-S3](https://github.com/VaAndCob/Anemoia-ESP32-S3). See [GPL-3.0 license](LICENSE).
+
+## Gameplay performance and volume
+
+Use the two touch buttons above A/B to decrease or increase volume by 10%, from mute to full volume. The initial game volume is 70%. Start/Select and D-pad/A/B retain their existing locations. Volume is not persisted between boots. The startup tone is unchanged.
+
+Normal gameplay updates only the 300 × 172 game area, leaving the controls untouched. This reduces the LCD payload by 53.125% (220160 to 103200 bytes per frame); it is not a measured FPS improvement. MMC3 cartridges with CHR ROM are preloaded into PSRAM, avoiding LittleFS bank reads during gameplay when preload succeeds. On preload failure the existing bank cache is used.
+
+CI builds the board firmware and runs native regression tests using synthetic mapper banks (no commercial ROM is included). See [Actions](https://github.com/guy16510/ESP-Emulator/actions). Use the application-only binary at 0x10000 to preserve existing ROM storage. The merged image erases the ROM partition and is for initial setup only.
+
+### Hardware acceptance test (Super Mario Bros. 3)
+
+1. Flash only the app binary and use your own legally obtained ROM. Capture serial at 115200 baud. Confirm `MMC3 ROM preload: PSRAM`.
+2. Run the same ROM on baseline and candidate firmware. Compare the title screen, overworld and World 1-1 for at least 60 seconds each. On baseline the first-60-frame FPS is only a startup measure.
+3. Candidate emits FPS, average input time, average emulation+LCD time, worst active frame time and over-budget counts every 120 frames. Aim for 60.1 FPS and active work under 16639 us, without changing emulation timing or skipping frames.
+4. Verify scrolling, status bar, sprites, controls and audio. Tap volume down to 0%, up to 100%, and hold D-pad+A/B to check multitouch. Confirm controls stay visible when the game region refreshes.
+
+Native tests are not ESP32 hardware benchmarks; actual display address/orientation, frame rate and audio must be checked on the board.

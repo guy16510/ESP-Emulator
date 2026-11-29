@@ -56,6 +56,7 @@ static void testMapper(bool preload) {
         ops.cpuWrite(&mapper, 0x8001, value);
     };
     assert(cpu(0xc000) == 30 && cpu(0xe000) == 31);
+    assert(ppu(0x400) == 1 && ppu(0x1000) == 4);
     select(6, 7);
     select(7, 13);
     assert(cpu(0x8000) == 7 && cpu(0xa000) == 13);
@@ -63,6 +64,8 @@ static void testMapper(bool preload) {
     assert(ppu(0) == 14 && ppu(0x400) == 15);
     select(0x86, 9);
     assert(ppu(0x1000) == 14 && ppu(0x1400) == 15);
+    ops.cpuWrite(&mapper, 0x8000, 0x46); // mode bits must take effect before bank data write
+    assert(cpu(0x8000) == 30 && cpu(0xc000) == 9);
     select(0x46, 11);
     assert(cpu(0x8000) == 30 && cpu(0xc000) == 11);
     for (uint8_t i = 0; i < 32; ++i) {
@@ -71,6 +74,13 @@ static void testMapper(bool preload) {
         select(2, i);
         assert(ppu(0x1000) == i);
     }
+    select(6, 63);
+    assert(cpu(0x8000) == 31);
+    select(2, 255);
+    assert(ppu(0x1000) == 127);
+    const unsigned before = reads;
+    select(2, 255);
+    assert(reads == before);
     ops.cpuWrite(&mapper, 0x6000, 0x5a);
     assert(cpu(0x6000) == 0x5a);
     ops.cpuWrite(&mapper, 0xa000, 1);
@@ -83,6 +93,9 @@ int main() {
     for (size_t i = 0; i < prg.size(); ++i) prg[i] = i / 8192;
     for (size_t i = 0; i < chr.size(); ++i) chr[i] = i / 1024;
     static_assert(NesPerf::GameLeft == 170);
+    static_assert(NesPerf::FrameCycles == 29780);
+    constexpr auto map = NesPerf::makeXMap();
+    for (int x = 0; x < 300; ++x) assert(map[x] == NesPerf::sourcePixel(x));
     static_assert(NesPerf::sourcePixel(299) == 255);
     static_assert(NesPerf::bankOffset(255, 1024, 128 * 1024) == 127 * 1024);
     const auto pages = NesPerf::pageAddress(170, 300);
@@ -100,6 +113,8 @@ int main() {
     assert(NesPerf::scaleSample(1000, 110) == 1000);
     assert(NesPerf::clampVolume(-10) == 0);
     assert(NesPerf::clampVolume(110) == 100);
+    Cartridge unsupported(File{});
+    assert(!createMapper004(16, 0, &unsupported).vtable);
     testMapper(false);
     testMapper(true);
     std::puts("Host regression tests passed");

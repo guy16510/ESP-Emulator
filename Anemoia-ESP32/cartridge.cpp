@@ -30,6 +30,8 @@ Cartridge::Cartridge(File file) : rom(std::move(file))
     prg_base = sizeof(cartridge_header) + (header.mapper1 & 0x04 ? 512 : 0);
     chr_base = prg_base + (number_PRG_banks * 16384);
     if (rom.size() < chr_base + number_CHR_banks * 8192u) return;
+    // Only the standard CHR-ROM MMC3 layout is supported; reject CHR-RAM/oversized variants.
+    if (mapper_ID == 4 && (!number_CHR_banks || number_PRG_banks > 32 || number_CHR_banks > 32)) return;
     // MMC3 games switch CHR/PRG banks frequently. Keep ROM in PSRAM if available.
     if (mapper_ID == 4 && number_CHR_banks != 0) {
         const size_t bytes = size_t(number_PRG_banks) * 16384 + size_t(number_CHR_banks) * 8192;

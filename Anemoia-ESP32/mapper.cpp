@@ -36,7 +36,7 @@ IRAM_ATTR uint8_t* getBank(BankCache* cache, uint8_t bank_id, Mapper::ROM_TYPE r
 
     for (int i = 0, n = cache->num_banks; i < n; i++)
     {
-        if (cache->banks[i].bank_id == bank_id)
+        if (cache->banks[i].last_used != 0 && cache->banks[i].bank_id == bank_id)
         {
             cache->banks[i].last_used = cache->tick;
             return cache->banks[i].bank_ptr;

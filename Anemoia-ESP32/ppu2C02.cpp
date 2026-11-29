@@ -1,5 +1,6 @@
 #include "ppu2C02.h"
 #include "bus.h"
+#include <algorithm>
 
 
 #define READ_PALETTE(x) palette_table[((x) & 0x1F) ^ (((x) & 0x13) == 0x10 ? 0x10 : 0x00)]
@@ -204,10 +205,7 @@ inline void Ppu2C02::renderBackground()
     if (!mask.render_background)
     {
         uint16_t bg_color = nes_palette[palette_table[0]];
-        uint32_t color32 = ((uint32_t)bg_color << 16) | bg_color;
-        uint32_t* buffer = (uint32_t*)scanline_buffer;
-        for (int i = 0, size = (BUFFER_SIZE >> 1); i < size; i++) 
-            buffer[i] = color32;
+        std::fill_n(scanline_buffer, BUFFER_SIZE, bg_color);
 
         memset(scanline_metadata, 0x80, BUFFER_SIZE);
         ptr_buffer = scanline_buffer + x;

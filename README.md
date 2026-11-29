@@ -30,3 +30,9 @@ CI builds the board firmware and runs native regression tests using synthetic ma
 4. Verify scrolling, status bar, sprites, controls and audio. Tap volume down to 0%, up to 100%, and hold D-pad+A/B to check multitouch. Confirm controls stay visible when the game region refreshes.
 
 Native tests are not ESP32 hardware benchmarks; actual display address/orientation, frame rate and audio must be checked on the board.
+
+### Adversarial hardening
+
+The display now pipelines two 64-column internal DMA buffers, with the final transfer overlapping the remaining CPU/PPU work; completed transfers are counted before recording FPS. APU state and DMC reads stay on the emulation core; a separate task consumes copied PCM blocks only. Serial telemetry includes cumulative audio drops and queue starvation timeouts. The NTSC frame budget is 29,780 CPU cycles (previously 30,008). MMC3 bank changes normalize IDs, take mode bits immediately, and skip duplicate writes. The PPU precomputes background palette colors per scanline. Native CI also executes the actual CPU, PPU, APU, bus and cartridge with an original synthetic MMC3 ROM under address/undefined-behavior sanitizers. Host throughput is diagnostic only, not a board benchmark.
+
+Limitations: scanline-granularity PPU/MMC3 IRQ timing remains approximate; unsupported MMC3 CHR-RAM and oversized variants are rejected rather than risking invalid reads. No actual SMB3 ROM is shipped or tested in public CI. The emulator still needs physical verification for LCD orientation, audio underruns, sustained speed and the status-bar split. External controllers and full-frame concurrent rendering are not implemented in this change.
